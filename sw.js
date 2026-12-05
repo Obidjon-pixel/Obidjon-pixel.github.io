@@ -1,5 +1,5 @@
-/* Yangikent Market — ilova (PWA): internet sekin yoki yoʻq boʻlsa ham ochiladi. Versiya: fdb81ac01e */
-const CACHE = 'yk-fdb81ac01e';
+/* Yangikent Market — ilova (PWA): internet sekin yoki yoʻq boʻlsa ham ochiladi. Versiya: 14eb0675ed */
+const CACHE = 'yk-14eb0675ed';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).catch(() => { }).then(() => self.skipWaiting()));

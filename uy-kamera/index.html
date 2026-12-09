@@ -6,6 +6,9 @@
 <meta name="theme-color" content="#0f172a">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Uy kamera</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   :root { --bg:#0f172a; --card:#1e293b; --txt:#e2e8f0; --mut:#94a3b8; --acc:#22c55e; --red:#ef4444; --blue:#3b82f6; }
@@ -50,11 +53,14 @@
     <p class="mut">Eski telefonni kamera qiling va o'z telefoningizdan istalgan payt jonli ko'ring.</p>
     <button class="big g" onclick="startCamera()">📷 Bu telefon — KAMERA<small>Eski telefonda shuni bosing</small></button>
     <button class="big b" onclick="showViewer()">👁 Bu telefon — KO'RISH<small>O'z telefoningizda shuni bosing</small></button>
+    <button class="btn" id="instbtn" style="width:100%;margin-top:8px" onclick="installApp()">📲 Telefonga ilova qilib o'rnatish</button>
+    <p class="hint" id="insthint" style="margin-top:8px"></p>
   </section>
 
   <!-- KAMERA REJIMI -->
   <section id="cam" class="hid">
     <h1>📷 Kamera ishlayapti</h1>
+    <a href="#" class="hint" onclick="goHome();return false">← Bosh sahifa</a>
     <div class="st"><span id="cdot" class="dot"></span><span id="cstat">Ishga tushmoqda…</span></div>
     <video id="local" autoplay muted playsinline></video>
     <div class="card">
@@ -66,6 +72,11 @@
         <button class="btn" onclick="goBlack()">🌑 Ekranni qoraytirish</button>
       </div>
       <div class="hint">Ko'rayotganlar: <b id="viewers">0</b></div>
+      <div class="hint" style="margin-top:10px">🔒 PIN-parol: <b id="mypin">—</b> · <a href="#" onclick="setPin();return false">o'zgartirish</a></div>
+      <label class="hint" style="display:flex;gap:8px;align-items:center;margin-top:10px">
+        <input type="checkbox" id="beepon" style="width:auto" onchange="store.set('uykam_beep', this.checked?'1':'0')"> Kimdir ulansa ovoz chiqarsin
+      </label>
+      <div class="hint" id="badtries" style="color:#fca5a5;margin-top:8px"></div>
     </div>
     <div class="card hint">
       ⚡ Telefonni zaryadga (powerbank orqali) ulab qo'ying.<br>
@@ -77,9 +88,12 @@
   <!-- KO'RISH REJIMI -->
   <section id="view" class="hid">
     <h1>👁 Jonli ko'rish</h1>
+    <a href="#" class="hint" onclick="goHome();return false">← Bosh sahifa</a>
     <div id="enter">
       <p class="mut">Kamera telefonidagi kodni kiriting:</p>
       <input id="codein" maxlength="8" placeholder="KOD" autocomplete="off">
+      <p class="mut" style="margin:14px 0 6px">PIN-parol:</p>
+      <input id="pinin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off">
       <div class="row"><button class="btn p" style="flex:1" onclick="connect()">▶️ Ko'rish</button></div>
     </div>
     <div class="st"><span id="vdot" class="dot"></span><span id="vstat">Kod kiriting</span></div>
@@ -123,10 +137,13 @@ function genCode(){
 let peer, stream, facing = 'environment', calls = new Set(), wakeLock = null, retryT;
 
 async function startCamera(){
-  show('cam');
+  show('cam'); store.set('uykam_mode','cam');
   let code = store.get('uykam_code');
   if (!code) { code = genCode(); store.set('uykam_code', code); }
   $('mycode').textContent = code;
+  if (!store.get('uykam_pin')) setPin(true);
+  $('mypin').textContent = store.get('uykam_pin') || '—';
+  $('beepon').checked = store.get('uykam_beep') === '1';
   try { await openStream(); }
   catch(e){ setSt('cdot','cstat','Kameraga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.','err'); return; }
   startPeer(code);
@@ -149,7 +166,10 @@ function startPeer(code){
   peer = new Peer(PREFIX + code, ICE);
   peer.on('open', () => setSt('cdot','cstat','Tayyor — ko\'rish mumkin','on'));
   peer.on('call', call => {
+    const pin = (call.metadata && call.metadata.pin) || '';
+    if (!checkPin(pin)) { setTimeout(() => { try { call.close(); } catch(e){} }, 300); return; }
     call.answer(stream);
+    alertJoin();
     calls.add(call); $('viewers').textContent = calls.size;
     const end = () => { calls.delete(call); $('viewers').textContent = calls.size; };
     call.on('close', end); call.on('error', end);
@@ -184,6 +204,42 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !$('cam').classList.contains('hid')) keepAwake();
 });
 
+/* ---- PIN ---- */
+let bad = 0, lockUntil = 0;
+function setPin(first){
+  let p = prompt((first ? 'Ko\'rish uchun PIN-parol o\'ylab toping' : 'Yangi PIN-parol') + ' (4–8 raqam):', '');
+  while (p !== null && !/^\d{4,8}$/.test(p)) p = prompt('Faqat 4–8 ta raqam kiriting:', '');
+  if (p === null) { if (first && !store.get('uykam_pin')) { p = String(1000 + crypto.getRandomValues(new Uint16Array(1))[0] % 9000); alert('PIN avtomatik qo\'yildi: ' + p); } else return; }
+  store.set('uykam_pin', p);
+  if ($('mypin')) $('mypin').textContent = p;
+  calls.forEach(x => x.close());
+}
+function checkPin(pin){
+  const now = Date.now();
+  if (now < lockUntil) return false;
+  if (pin === store.get('uykam_pin')) { bad = 0; return true; }
+  bad++;
+  $('badtries').textContent = '⚠️ Noto\'g\'ri PIN bilan urinish: ' + bad + ' marta (' + new Date().toLocaleTimeString() + ')';
+  if (bad >= 5) { lockUntil = now + 10 * 60 * 1000; bad = 0; $('badtries').textContent += ' — 10 daqiqa bloklandi'; }
+  beep(2);
+  return false;
+}
+/* ---- Ulanish ogohlantirishi ---- */
+let actx;
+function beep(n){
+  if (store.get('uykam_beep') !== '1') return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < (n||1); i++) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.25; o.connect(g); g.connect(actx.destination);
+      const t = actx.currentTime + i * 0.35; o.start(t); o.stop(t + 0.2);
+    }
+  } catch(e){}
+  if (navigator.vibrate) navigator.vibrate(300);
+}
+function alertJoin(){ beep(1); }
+
 function goBlack(){ $('black').classList.remove('hid'); }
 function unBlack(){ $('black').classList.add('hid'); }
 
@@ -203,9 +259,10 @@ function shareLink(){
 let vpeer, vcall, vTimer;
 
 function showViewer(){
-  show('view');
+  show('view'); store.set('uykam_mode','view');
   const saved = store.get('uykam_view');
   if (saved) $('codein').value = saved;
+  const sp = store.get('uykam_vpin'); if (sp) $('pinin').value = sp;
 }
 
 function dummyStream(){
@@ -217,12 +274,14 @@ function dummyStream(){
 function connect(){
   const code = $('codein').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if (code.length < 6) { setSt('vdot','vstat','Kodni to\'liq kiriting','err'); return; }
-  store.set('uykam_view', code);
+  const pin = $('pinin').value.trim();
+  if (!/^\d{4,8}$/.test(pin)) { setSt('vdot','vstat','PIN-parolni kiriting (4–8 raqam)','err'); return; }
+  store.set('uykam_view', code); store.set('uykam_vpin', pin);
   disconnect(true);
   setSt('vdot','vstat','Ulanmoqda…');
   vpeer = new Peer(ICE);
   vpeer.on('open', () => {
-    vcall = vpeer.call(PREFIX + code, dummyStream());
+    vcall = vpeer.call(PREFIX + code, dummyStream(), { metadata: { pin } });
     if (!vcall) { setSt('vdot','vstat','Ulanib bo\'lmadi','err'); return; }
     vcall.on('stream', s => {
       clearTimeout(vTimer);
@@ -231,9 +290,14 @@ function connect(){
       $('vbox').classList.remove('hid'); $('vctl').classList.remove('hid'); $('enter').classList.add('hid');
       setSt('vdot','vstat','Jonli ulanish bor','on');
     });
-    vcall.on('close', () => setSt('vdot','vstat','Ulanish yopildi. "Qayta ulash"ni bosing.','err'));
+    let got = false; vcall.on('stream', () => { got = true; });
+    vcall.on('close', () => {
+      clearTimeout(vTimer);
+      if (!got) { $('enter').classList.remove('hid'); setSt('vdot','vstat','PIN-parol noto\'g\'ri (yoki kamera bloklangan).','err'); }
+      else setSt('vdot','vstat','Ulanish yopildi. "Qayta ulash"ni bosing.','err');
+    });
     vTimer = setTimeout(() => setSt('vdot','vstat',
-      'Ulanmadi. Kamera telefoni yoniq va internetga ulanganmi? Mobil internetda ulanmasa, Wi-Fi orqali urinib ko\'ring.','err'), 20000);
+      'Ulanmadi. PIN to\'g\'rimi? Kamera telefoni yoniq va internetdami? Mobil internetda ulanmasa, Wi-Fi orqali urinib ko\'ring.','err'), 20000);
   });
   vpeer.on('error', err => {
     clearTimeout(vTimer);
@@ -266,7 +330,21 @@ function fullScr(){
 if (location.hash.length > 6) {
   showViewer();
   $('codein').value = location.hash.slice(1).toUpperCase();
-  connect();
+  if (store.get('uykam_vpin')) connect(); else setSt('vdot','vstat','PIN-parolni kiriting','');
+}
+
+else if (store.get('uykam_mode') === 'cam') startCamera();   // svet o'chib-yonsa, kamera o'zi qayta ishga tushadi
+else if (store.get('uykam_mode') === 'view') showViewer();
+function goHome(){ store.set('uykam_mode',''); location.hash=''; location.reload(); }
+
+/* ---- O'rnatish (PWA) ---- */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+let instEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEvt = e; });
+if (window.matchMedia('(display-mode: standalone)').matches) $('instbtn').classList.add('hid');
+function installApp(){
+  if (instEvt) { instEvt.prompt(); instEvt = null; return; }
+  $('insthint').textContent = 'Chrome menyusi (⋮) → "Bosh ekranga qo\'shish" / "Ilovani o\'rnatish" ni bosing.';
 }
 </script>
 </body>

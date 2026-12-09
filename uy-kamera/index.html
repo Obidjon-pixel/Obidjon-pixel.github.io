@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Uy kamera</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --txt:#e2e8f0; --mut:#94a3b8; --acc:#22c55e; --red:#ef4444; --blue:#3b82f6; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:520px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:22px; margin:8px 0 4px; }
+  p.mut { color:var(--mut); margin:0 0 20px; font-size:14px; line-height:1.45; }
+  .big { display:block; width:100%; padding:20px; margin:12px 0; border:0; border-radius:16px;
+    font-size:18px; font-weight:600; color:#fff; text-align:left; cursor:pointer; }
+  .big small { display:block; font-weight:400; font-size:13px; opacity:.85; margin-top:4px; }
+  .g { background:#15803d; } .b { background:#1d4ed8; }
+  .btn { padding:12px 16px; border:0; border-radius:12px; background:var(--card); color:var(--txt);
+    font-size:15px; cursor:pointer; }
+  .btn.p { background:var(--blue); color:#fff; } .btn.r { background:var(--red); color:#fff; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  .card { background:var(--card); border-radius:16px; padding:16px; margin:12px 0; }
+  .code { font-size:34px; letter-spacing:4px; font-weight:700; font-family:ui-monospace,monospace; text-align:center; margin:8px 0; }
+  input { width:100%; padding:14px; font-size:22px; letter-spacing:3px; text-transform:uppercase; text-align:center;
+    border-radius:12px; border:2px solid #334155; background:#0b1220; color:var(--txt); font-family:ui-monospace,monospace; }
+  video { width:100%; background:#000; border-radius:14px; display:block; max-height:70vh; }
+  .st { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mut); margin:8px 0; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#64748b; flex:none; }
+  .dot.on { background:var(--acc); box-shadow:0 0 8px var(--acc); } .dot.err { background:var(--red); }
+  .hid { display:none !important; }
+  #black { position:fixed; inset:0; background:#000; z-index:50; display:flex; align-items:flex-end; justify-content:center;
+    color:#333; font-size:13px; padding-bottom:30px; }
+  .vwrap { position:relative; }
+  .live { position:absolute; top:10px; left:10px; background:var(--red); color:#fff; font-size:12px; font-weight:700;
+    padding:3px 8px; border-radius:6px; }
+  .hint { font-size:13px; color:var(--mut); line-height:1.5; }
+  a { color:#93c5fd; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- BOSH SAHIFA -->
+  <section id="home">
+    <h1>📹 Uy kamera</h1>
+    <p class="mut">Eski telefonni kamera qiling va o'z telefoningizdan istalgan payt jonli ko'ring.</p>
+    <button class="big g" onclick="startCamera()">📷 Bu telefon — KAMERA<small>Eski telefonda shuni bosing</small></button>
+    <button class="big b" onclick="showViewer()">👁 Bu telefon — KO'RISH<small>O'z telefoningizda shuni bosing</small></button>
+  </section>
+
+  <!-- KAMERA REJIMI -->
+  <section id="cam" class="hid">
+    <h1>📷 Kamera ishlayapti</h1>
+    <div class="st"><span id="cdot" class="dot"></span><span id="cstat">Ishga tushmoqda…</span></div>
+    <video id="local" autoplay muted playsinline></video>
+    <div class="card">
+      <div class="hint">Ko'rish kodi (sir saqlang):</div>
+      <div class="code" id="mycode">——</div>
+      <div class="row">
+        <button class="btn p" onclick="shareLink()">🔗 Havolani yuborish</button>
+        <button class="btn" onclick="switchCam()">🔄 Kamerani almashtirish</button>
+        <button class="btn" onclick="goBlack()">🌑 Ekranni qoraytirish</button>
+      </div>
+      <div class="hint">Ko'rayotganlar: <b id="viewers">0</b></div>
+    </div>
+    <div class="card hint">
+      ⚡ Telefonni zaryadga (powerbank orqali) ulab qo'ying.<br>
+      📱 Bu sahifani yopmang. Ekran o'chmasligi uchun "Ekranni qoraytirish"ni bosing: kamera ishlashda davom etadi.<br>
+      🔑 Kodni almashtirish: <a href="#" onclick="newCode();return false">yangi kod</a>
+    </div>
+  </section>
+
+  <!-- KO'RISH REJIMI -->
+  <section id="view" class="hid">
+    <h1>👁 Jonli ko'rish</h1>
+    <div id="enter">
+      <p class="mut">Kamera telefonidagi kodni kiriting:</p>
+      <input id="codein" maxlength="8" placeholder="KOD" autocomplete="off">
+      <div class="row"><button class="btn p" style="flex:1" onclick="connect()">▶️ Ko'rish</button></div>
+    </div>
+    <div class="st"><span id="vdot" class="dot"></span><span id="vstat">Kod kiriting</span></div>
+    <div class="vwrap hid" id="vbox">
+      <video id="remote" autoplay playsinline muted></video>
+      <span class="live">● JONLI</span>
+    </div>
+    <div class="row hid" id="vctl">
+      <button class="btn" onclick="toggleSound()" id="sndbtn">🔇 Ovozni yoqish</button>
+      <button class="btn" onclick="fullScr()">⛶ To'liq ekran</button>
+      <button class="btn" onclick="connect()">🔁 Qayta ulash</button>
+      <button class="btn r" onclick="disconnect()">⏹ To'xtatish</button>
+    </div>
+  </section>
+
+</div>
+<div id="black" class="hid" onclick="unBlack()">Kamera ishlayapti · qaytish uchun bosing</div>
+
+<script>
+const PREFIX = 'yk-uykam-';
+const ICE = { config: { iceServers: [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' }
+] } };
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+};
+function show(id){ ['home','cam','view'].forEach(s => $(s).classList.toggle('hid', s!==id)); }
+function setSt(dot, stat, txt, cls){ $(dot).className = 'dot ' + (cls||''); $(stat).textContent = txt; }
+
+function genCode(){
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const r = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(r, x => A[x % A.length]).join('');
+}
+
+/* ================= KAMERA ================= */
+let peer, stream, facing = 'environment', calls = new Set(), wakeLock = null, retryT;
+
+async function startCamera(){
+  show('cam');
+  let code = store.get('uykam_code');
+  if (!code) { code = genCode(); store.set('uykam_code', code); }
+  $('mycode').textContent = code;
+  try { await openStream(); }
+  catch(e){ setSt('cdot','cstat','Kameraga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.','err'); return; }
+  startPeer(code);
+  keepAwake();
+}
+
+async function openStream(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15, max: 20 } },
+    audio: true
+  });
+  $('local').srcObject = stream;
+}
+
+function startPeer(code){
+  clearTimeout(retryT);
+  if (peer) { try { peer.destroy(); } catch(e){} }
+  setSt('cdot','cstat','Serverga ulanmoqda…');
+  peer = new Peer(PREFIX + code, ICE);
+  peer.on('open', () => setSt('cdot','cstat','Tayyor — ko\'rish mumkin','on'));
+  peer.on('call', call => {
+    call.answer(stream);
+    calls.add(call); $('viewers').textContent = calls.size;
+    const end = () => { calls.delete(call); $('viewers').textContent = calls.size; };
+    call.on('close', end); call.on('error', end);
+  });
+  peer.on('disconnected', () => {
+    setSt('cdot','cstat','Internet uzildi, qayta ulanmoqda…','err');
+    retryT = setTimeout(() => { try { peer.reconnect(); } catch(e){ startPeer(code); } }, 3000);
+  });
+  peer.on('error', err => {
+    setSt('cdot','cstat','Xato: ' + err.type + ' — qayta urinilmoqda…','err');
+    retryT = setTimeout(() => startPeer(code), err.type === 'unavailable-id' ? 15000 : 5000);
+  });
+}
+
+async function switchCam(){
+  facing = facing === 'environment' ? 'user' : 'environment';
+  try {
+    await openStream();
+    // ko'rayotganlarga yangi videoni yuborish
+    const vt = stream.getVideoTracks()[0], at = stream.getAudioTracks()[0];
+    calls.forEach(c => c.peerConnection && c.peerConnection.getSenders().forEach(s => {
+      if (s.track && s.track.kind === 'video' && vt) s.replaceTrack(vt);
+      if (s.track && s.track.kind === 'audio' && at) s.replaceTrack(at);
+    }));
+  } catch(e){ alert('Kamerani almashtirib bo\'lmadi'); }
+}
+
+async function keepAwake(){
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('cam').classList.contains('hid')) keepAwake();
+});
+
+function goBlack(){ $('black').classList.remove('hid'); }
+function unBlack(){ $('black').classList.add('hid'); }
+
+function newCode(){
+  if (!confirm('Yangi kod yaratilsinmi? Eski kod bilan endi ko\'rib bo\'lmaydi.')) return;
+  const c = genCode(); store.set('uykam_code', c); $('mycode').textContent = c;
+  calls.forEach(x => x.close()); startPeer(c);
+}
+
+function shareLink(){
+  const url = location.origin + location.pathname + '#' + store.get('uykam_code');
+  if (navigator.share) navigator.share({ title: 'Uy kamera', text: 'Uy kamerasini ko\'rish', url }).catch(()=>{});
+  else { navigator.clipboard && navigator.clipboard.writeText(url); alert('Havola nusxalandi:\n' + url); }
+}
+
+/* ================= KO'RISH ================= */
+let vpeer, vcall, vTimer;
+
+function showViewer(){
+  show('view');
+  const saved = store.get('uykam_view');
+  if (saved) $('codein').value = saved;
+}
+
+function dummyStream(){
+  const c = document.createElement('canvas'); c.width = 2; c.height = 2;
+  c.getContext('2d').fillRect(0,0,2,2);
+  return c.captureStream(1);
+}
+
+function connect(){
+  const code = $('codein').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if (code.length < 6) { setSt('vdot','vstat','Kodni to\'liq kiriting','err'); return; }
+  store.set('uykam_view', code);
+  disconnect(true);
+  setSt('vdot','vstat','Ulanmoqda…');
+  vpeer = new Peer(ICE);
+  vpeer.on('open', () => {
+    vcall = vpeer.call(PREFIX + code, dummyStream());
+    if (!vcall) { setSt('vdot','vstat','Ulanib bo\'lmadi','err'); return; }
+    vcall.on('stream', s => {
+      clearTimeout(vTimer);
+      $('remote').srcObject = s;
+      $('remote').play().catch(()=>{});
+      $('vbox').classList.remove('hid'); $('vctl').classList.remove('hid'); $('enter').classList.add('hid');
+      setSt('vdot','vstat','Jonli ulanish bor','on');
+    });
+    vcall.on('close', () => setSt('vdot','vstat','Ulanish yopildi. "Qayta ulash"ni bosing.','err'));
+    vTimer = setTimeout(() => setSt('vdot','vstat',
+      'Ulanmadi. Kamera telefoni yoniq va internetga ulanganmi? Mobil internetda ulanmasa, Wi-Fi orqali urinib ko\'ring.','err'), 20000);
+  });
+  vpeer.on('error', err => {
+    clearTimeout(vTimer);
+    if (err.type === 'peer-unavailable') setSt('vdot','vstat','Kamera topilmadi: kod xato yoki kamera telefoni o\'chiq.','err');
+    else setSt('vdot','vstat','Xato: ' + err.type,'err');
+  });
+}
+
+function disconnect(silent){
+  clearTimeout(vTimer);
+  try { vcall && vcall.close(); } catch(e){}
+  try { vpeer && vpeer.destroy(); } catch(e){}
+  vcall = vpeer = null;
+  if (!silent) {
+    $('vbox').classList.add('hid'); $('vctl').classList.add('hid'); $('enter').classList.remove('hid');
+    setSt('vdot','vstat','To\'xtatildi');
+  }
+}
+
+function toggleSound(){
+  const v = $('remote'); v.muted = !v.muted;
+  $('sndbtn').textContent = v.muted ? '🔇 Ovozni yoqish' : '🔊 Ovozni o\'chirish';
+}
+function fullScr(){
+  const v = $('remote');
+  (v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen || function(){}).call(v);
+}
+
+/* Havola orqali kelsa (#KOD) — to'g'ridan-to'g'ri ko'rish */
+if (location.hash.length > 6) {
+  showViewer();
+  $('codein').value = location.hash.slice(1).toUpperCase();
+  connect();
+}
+</script>
+</body>
+</html>

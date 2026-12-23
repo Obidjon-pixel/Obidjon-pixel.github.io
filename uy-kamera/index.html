@@ -81,9 +81,9 @@
   <div class="st"><span id="cdot" class="dot"></span><span id="cstat">Ishga tushmoqda…</span></div>
   <video id="local" autoplay muted playsinline></video>
   <div class="card hid" id="idlebox" style="text-align:center;padding:28px 14px">
-    <div style="font-size:40px">💤</div>
-    <b>Kamera kutish rejimida</b>
-    <p class="hint" style="margin:6px 0 0">Kamera o'chiq. Ruxsati bor odam ochganda o'zi yonadi, u chiqib ketsa yana o'chadi.</p>
+    <div style="font-size:40px" id="idleic">💤</div>
+    <b id="idlet">Kamera kutish rejimida</b>
+    <p class="hint" style="margin:6px 0 0" id="idled">Kamera o'chiq. Ruxsati bor odam ochganda o'zi yonadi, u chiqib ketsa yana o'chadi.</p>
   </div>
 
   <div class="card" id="pairbox">
@@ -120,6 +120,10 @@
   <p class="hint">Bu telefon boshqaruv markazi, ruxsatlar shu yerda saqlanadi. Telefonni almashtirsangiz, kameralarni qayta ulash kerak bo'ladi.</p>
 
   <h2>Kameralar</h2>
+  <div class="row">
+    <button class="btn s" style="flex:1" onclick="setAllEnabled(false)">⏸ Hammasini o'chirish</button>
+    <button class="btn s" style="flex:1" onclick="setAllEnabled(true)">▶️ Hammasini yoqish</button>
+  </div>
   <div id="admcams"></div>
   <button class="btn g w" onclick="addCamPrompt()">➕ Kamera qo'shish</button>
 
@@ -283,6 +287,7 @@ async function startCamera(){
   renderCamInfo();
   startCamPeer();
   keepAwake();
+  if (IN_APP && UyKameraApp.startBackground) { try { UyKameraApp.startBackground(); } catch(e){} }
 }
 function renderCamInfo(){
   $('camname').textContent = cam.name;
@@ -291,20 +296,25 @@ function renderCamInfo(){
   $('camowner').textContent = cam.ownerKey
     ? '👑 Boshliqqa ulangan · ruxsati borlar: ' + (cam.members.length ? cam.members.map(m => m.name).join(', ') : 'faqat boshliq')
     : '';
-  $('cammode').textContent = cam.ownerKey ? (alwaysOn() ? '🟢 Rejim: doimiy yoniq (boshliq tanlagan)' : '💤 Rejim: faqat ochilganda yonadi (boshliq tanlagan)') : '';
+  $('idleic').textContent = camOff() ? '⏸' : '💤';
+  $('idlet').textContent = camOff() ? 'Boshliq kamerani o\'chirib qo\'ygan' : 'Kamera kutish rejimida';
+  $('idled').textContent = camOff() ? 'Hech kim ko\'ra olmaydi. Boshliq yoqsa, kamera yana ishlaydi.' : 'Kamera o\'chiq. Ruxsati bor odam ochganda o\'zi yonadi, u chiqib ketsa yana o\'chadi.';
+  $('cammode').textContent = !cam.ownerKey ? '' : camOff() ? '⏸ Holat: o\'chirilgan (boshliq tanlagan)' : (alwaysOn() ? '🟢 Rejim: doimiy yoniq (boshliq tanlagan)' : '💤 Rejim: faqat ochilganda yonadi (boshliq tanlagan)');
   const on = !!stream;
   $('local').classList.toggle('hid', !on); $('idlebox').classList.toggle('hid', on);
   const names = [...calls.values()].map(x => x.name);
   $('viewers').textContent = names.length ? names.join(', ') : 'hech kim';
 }
-const alwaysOn = () => cam && cam.mode === 'always';
+const camOff = () => cam && cam.enabled === false;
+const alwaysOn = () => cam && cam.mode === 'always' && !camOff();
 function closeStream(){
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   $('local').srcObject = null; renderCamInfo();
 }
 function applyMode(){
+  if (camOff()) calls.forEach((v, call) => { try { call.close(); } catch(e){} });
   if (alwaysOn() && !stream) openStream().catch(() => {});
-  if (!alwaysOn() && stream && calls.size === 0) closeStream();
+  if (!alwaysOn() && stream && (calls.size === 0 || camOff())) closeStream();
   renderCamInfo();
 }
 async function openStream(){
@@ -353,6 +363,7 @@ function startCamPeer(){
         cam.members = (msg.members || []).map(m => ({ key: String(m.key), name: String(m.name).slice(0,30) }));
         if (msg.name) cam.name = String(msg.name).slice(0,30);
         if (msg.mode === 'always' || msg.mode === 'demand') cam.mode = msg.mode;
+        if (typeof msg.enabled === 'boolean') cam.enabled = msg.enabled;
         saveCam(); applyMode();
         calls.forEach((v, call) => { if (!whoIs(v.key)) call.close(); });  // ruxsati olinganlarni darhol uzish
         renderCamInfo();
@@ -367,6 +378,7 @@ function startCamPeer(){
       if (msg.t === 'hello') {
         const n = whoIs(msg.key);
         if (!n) { badTry(); return reply({ ok: false, err: 'auth' }); }
+        if (camOff()) return reply({ ok: false, err: 'off' });
         return reply({ ok: true, name: cam.name });
       }
     });
@@ -376,6 +388,7 @@ function startCamPeer(){
   peer.on('call', call => {
     const key = call.metadata && call.metadata.key;
     const name = Date.now() < lockUntil ? null : whoIs(key);
+    if (name && camOff()) { setTimeout(() => { try { call.close(); } catch(e){} }, 300); return; }
     if (!name) { badTry(); setTimeout(() => { try { call.close(); } catch(e){} }, 300); return; }
     calls.set(call, { key, name });
     (stream ? Promise.resolve() : openStream()).then(() => {
@@ -407,7 +420,11 @@ function stopCam(){
   calls.clear();
   if (wakeLock) { try { wakeLock.release(); } catch(e){} wakeLock = null; }
 }
-function leaveCam(){ if (confirm('Kamera to\'xtatilsinmi? Shu payt hech kim ko\'ra olmaydi.')) goHome(); }
+function leaveCam(){
+  if (!confirm('Kamera to\'xtatilsinmi? Shu payt hech kim ko\'ra olmaydi.')) return;
+  if (IN_APP && UyKameraApp.stopBackground) { try { UyKameraApp.stopBackground(); } catch(e){} }
+  goHome();
+}
 function renameCamHere(){
   const n = prompt('Kamera nomi:', cam.name);
   if (n && n.trim()) { cam.name = n.trim().slice(0,30); saveCam(); renderCamInfo(); }
@@ -463,6 +480,7 @@ function renderAdmin(){
   $('admcams').innerHTML = o.cams.length ? o.cams.map(c => `
     <div class="card">
       <div style="font-size:16px;font-weight:600">📹 ${esc(c.name)} ${o.pending[c.id] ? '<span class="tag amb">yangilanish kutilmoqda</span>' : '<span class="tag ok">sinxron</span>'}</div>
+      <label class="chk" style="font-weight:600"><input type="checkbox" ${c.enabled !== false ? 'checked' : ''} onchange="setCamEnabled('${c.id}',this.checked)"> ${c.enabled !== false ? '▶️ Kamera ishlaydi' : '⏸ Kamera o\'chirilgan'}</label>
       <label class="chk"><input type="radio" name="m_${c.id}" ${c.mode === 'always' ? 'checked' : ''} onchange="setCamMode('${c.id}','always')"> 🟢 Doimiy yoniq <span class="hint">(tez ochiladi, ko'proq quvvat sarflaydi)</span></label>
       <label class="chk"><input type="radio" name="m_${c.id}" ${c.mode !== 'always' ? 'checked' : ''} onchange="setCamMode('${c.id}','demand')"> 💤 Faqat ochilganda <span class="hint">(qolgan payt kamera o'chiq)</span></label>
       <div class="row">
@@ -500,7 +518,7 @@ async function syncAll(){
       if (!c) { const o2 = getOwner(); delete o2.pending[id]; saveOwner(o2); continue; }
       const members = o.members.filter(m => m.cams.includes(id)).map(m => ({ key: m.key, name: m.name }));
       try {
-        const r = await ask(id, { t: 'acl', ownerKey: o.key, members, name: c.name, mode: c.mode || 'demand' });
+        const r = await ask(id, { t: 'acl', ownerKey: o.key, members, name: c.name, mode: c.mode || 'demand', enabled: c.enabled !== false });
         if (r && r.ok) { const o2 = getOwner(); delete o2.pending[id]; saveOwner(o2); }
       } catch(e){}
     }
@@ -527,6 +545,15 @@ async function pairFromCode(s){
   } catch(e){ toast('Kamera topilmadi. U yoniq va internetga ulanganmi?'); }
   history.replaceState(null,'',baseUrl());
   openAdmin();
+}
+function setCamEnabled(id, on){
+  const o = getOwner(); const c = o.cams.find(x => x.id === id);
+  c.enabled = !!on; saveOwner(o); markPending([id]); renderAdmin(); syncAll();
+}
+function setAllEnabled(on){
+  const o = getOwner(); o.cams.forEach(c => c.enabled = !!on); saveOwner(o);
+  markPending(o.cams.map(c => c.id)); renderAdmin(); syncAll();
+  toast(on ? 'Barcha kameralar yoqilmoqda' : 'Barcha kameralar o\'chirilmoqda');
 }
 function setCamMode(id, mode){
   const o = getOwner(); const c = o.cams.find(x => x.id === id);
@@ -603,6 +630,7 @@ async function startView(c){
   try {
     const r = await ask(c.id, { t: 'hello', key: c.key }, 15000);
     if (!r || !r.ok) {
+      if (r && r.err === 'off') return setSt('vdot','vstat','⏸ Boshliq bu kamerani hozir o\'chirib qo\'ygan.','err');
       return setSt('vdot','vstat', r && r.err === 'locked' ? 'Kamera vaqtincha bloklangan (ko\'p xato urinish).' : '⛔ Sizda bu kamerani ko\'rish ruxsati yo\'q.','err');
     }
     if (r.name) $('vname').textContent = r.name;

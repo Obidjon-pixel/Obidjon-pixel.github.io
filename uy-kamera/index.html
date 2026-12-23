@@ -80,6 +80,11 @@
   <h1>📷 <span id="camname">Kamera</span></h1>
   <div class="st"><span id="cdot" class="dot"></span><span id="cstat">Ishga tushmoqda…</span></div>
   <video id="local" autoplay muted playsinline></video>
+  <div class="card hid" id="idlebox" style="text-align:center;padding:28px 14px">
+    <div style="font-size:40px">💤</div>
+    <b>Kamera kutish rejimida</b>
+    <p class="hint" style="margin:6px 0 0">Kamera o'chiq. Ruxsati bor odam ochganda o'zi yonadi, u chiqib ketsa yana o'chadi.</p>
+  </div>
 
   <div class="card" id="pairbox">
     <b>Bu kamera hali oila boshlig'iga ulanmagan</b>
@@ -92,6 +97,7 @@
   <div class="card">
     <div class="hint">Hozir ko'rayotganlar: <b id="viewers">hech kim</b></div>
     <div class="hint" id="camowner" style="margin-top:6px"></div>
+    <div class="hint" id="cammode" style="margin-top:6px"></div>
     <div class="row">
       <button class="btn s" onclick="renameCamHere()">✏️ Nomini o'zgartirish</button>
       <button class="btn s" onclick="switchCam()">🔄 Old/orqa kamera</button>
@@ -272,8 +278,9 @@ async function startCamera(){
   show('cam');
   renderCamInfo();
   $('beepon').checked = store.get('uk_beep') === '1';
-  try { await openStream(); }
+  try { await openStream(); if (!alwaysOn()) closeStream(); }   // ruxsatni bir marta olib qo'yamiz
   catch(e){ setSt('cdot','cstat','Kameraga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.','err'); return; }
+  renderCamInfo();
   startCamPeer();
   keepAwake();
 }
@@ -284,8 +291,21 @@ function renderCamInfo(){
   $('camowner').textContent = cam.ownerKey
     ? '👑 Boshliqqa ulangan · ruxsati borlar: ' + (cam.members.length ? cam.members.map(m => m.name).join(', ') : 'faqat boshliq')
     : '';
+  $('cammode').textContent = cam.ownerKey ? (alwaysOn() ? '🟢 Rejim: doimiy yoniq (boshliq tanlagan)' : '💤 Rejim: faqat ochilganda yonadi (boshliq tanlagan)') : '';
+  const on = !!stream;
+  $('local').classList.toggle('hid', !on); $('idlebox').classList.toggle('hid', on);
   const names = [...calls.values()].map(x => x.name);
   $('viewers').textContent = names.length ? names.join(', ') : 'hech kim';
+}
+const alwaysOn = () => cam && cam.mode === 'always';
+function closeStream(){
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('local').srcObject = null; renderCamInfo();
+}
+function applyMode(){
+  if (alwaysOn() && !stream) openStream().catch(() => {});
+  if (!alwaysOn() && stream && calls.size === 0) closeStream();
+  renderCamInfo();
 }
 async function openStream(){
   if (stream) stream.getTracks().forEach(t => t.stop());
@@ -294,6 +314,7 @@ async function openStream(){
     audio: true
   });
   $('local').srcObject = stream;
+  renderCamInfo();
 }
 function whoIs(key){
   if (!key || !cam.ownerKey) return null;
@@ -331,7 +352,8 @@ function startCamPeer(){
         if (!cam.ownerKey || msg.ownerKey !== cam.ownerKey) { badTry(); return reply({ ok: false, err: 'auth' }); }
         cam.members = (msg.members || []).map(m => ({ key: String(m.key), name: String(m.name).slice(0,30) }));
         if (msg.name) cam.name = String(msg.name).slice(0,30);
-        saveCam();
+        if (msg.mode === 'always' || msg.mode === 'demand') cam.mode = msg.mode;
+        saveCam(); applyMode();
         calls.forEach((v, call) => { if (!whoIs(v.key)) call.close(); });  // ruxsati olinganlarni darhol uzish
         renderCamInfo();
         return reply({ ok: true });
@@ -355,9 +377,16 @@ function startCamPeer(){
     const key = call.metadata && call.metadata.key;
     const name = Date.now() < lockUntil ? null : whoIs(key);
     if (!name) { badTry(); setTimeout(() => { try { call.close(); } catch(e){} }, 300); return; }
-    call.answer(stream);
-    calls.set(call, { key, name }); renderCamInfo(); beep(1);
-    const end = () => { calls.delete(call); renderCamInfo(); };
+    calls.set(call, { key, name });
+    (stream ? Promise.resolve() : openStream()).then(() => {
+      if (!calls.has(call)) return;
+      call.answer(stream); renderCamInfo(); beep(1);
+    }).catch(() => { calls.delete(call); try { call.close(); } catch(e){} setSt('cdot','cstat','Kamerani yoqib bo\'lmadi (ruxsat?)','err'); });
+    const end = () => {
+      if (!calls.has(call)) return;
+      calls.delete(call); renderCamInfo();
+      if (calls.size === 0 && !alwaysOn()) setTimeout(() => { if (calls.size === 0 && !alwaysOn()) closeStream(); }, 3000);
+    };
     call.on('close', end); call.on('error', end);
   });
 
@@ -386,6 +415,7 @@ function renameCamHere(){
 function sharePair(){ shareText('Uy kamera — "' + cam.name + '" kamerasini ulash', baseUrl() + '#p=' + cam.id + '.' + cam.pair); }
 async function switchCam(){
   facing = facing === 'environment' ? 'user' : 'environment';
+  if (!stream) return toast(facing === 'user' ? 'Old kamera tanlandi' : 'Orqa kamera tanlandi');
   try {
     await openStream();
     const vt = stream.getVideoTracks()[0], at = stream.getAudioTracks()[0];
@@ -433,6 +463,8 @@ function renderAdmin(){
   $('admcams').innerHTML = o.cams.length ? o.cams.map(c => `
     <div class="card">
       <div style="font-size:16px;font-weight:600">📹 ${esc(c.name)} ${o.pending[c.id] ? '<span class="tag amb">yangilanish kutilmoqda</span>' : '<span class="tag ok">sinxron</span>'}</div>
+      <label class="chk"><input type="radio" name="m_${c.id}" ${c.mode === 'always' ? 'checked' : ''} onchange="setCamMode('${c.id}','always')"> 🟢 Doimiy yoniq <span class="hint">(tez ochiladi, ko'proq quvvat sarflaydi)</span></label>
+      <label class="chk"><input type="radio" name="m_${c.id}" ${c.mode !== 'always' ? 'checked' : ''} onchange="setCamMode('${c.id}','demand')"> 💤 Faqat ochilganda <span class="hint">(qolgan payt kamera o'chiq)</span></label>
       <div class="row">
         <button class="btn s" onclick="renameCam('${c.id}')">✏️ Nomi</button>
         <button class="btn s r" onclick="removeCam('${c.id}')">🗑 O'chirish</button>
@@ -468,7 +500,7 @@ async function syncAll(){
       if (!c) { const o2 = getOwner(); delete o2.pending[id]; saveOwner(o2); continue; }
       const members = o.members.filter(m => m.cams.includes(id)).map(m => ({ key: m.key, name: m.name }));
       try {
-        const r = await ask(id, { t: 'acl', ownerKey: o.key, members, name: c.name });
+        const r = await ask(id, { t: 'acl', ownerKey: o.key, members, name: c.name, mode: c.mode || 'demand' });
         if (r && r.ok) { const o2 = getOwner(); delete o2.pending[id]; saveOwner(o2); }
       } catch(e){}
     }
@@ -495,6 +527,10 @@ async function pairFromCode(s){
   } catch(e){ toast('Kamera topilmadi. U yoniq va internetga ulanganmi?'); }
   history.replaceState(null,'',baseUrl());
   openAdmin();
+}
+function setCamMode(id, mode){
+  const o = getOwner(); const c = o.cams.find(x => x.id === id);
+  c.mode = mode; saveOwner(o); markPending([id]); renderAdmin(); syncAll();
 }
 function renameCam(id){
   const o = getOwner(); const c = o.cams.find(x => x.id === id);

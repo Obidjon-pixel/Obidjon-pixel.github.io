@@ -1,5 +1,5 @@
-/* Uy kamera — ilova qobig'i. Versiya: 3 */
-const CACHE = 'uykam-3';
+/* Uy kamera — ilova qobig'i. Versiya: 4 */
+const CACHE = 'uykam-4';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).catch(() => {}).then(() => self.skipWaiting()));

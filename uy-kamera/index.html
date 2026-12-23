@@ -69,7 +69,8 @@
   <button class="big g" onclick="openCamSetup()">📷 Bu telefonni KAMERA qilish<small>Eski telefonda shuni bosing</small></button>
   <button class="big" style="background:#7c3aed" onclick="openAdmin()">👑 Oila boshlig'i paneli<small>Kamera qo'shish, a'zolarga ruxsat berish</small></button>
   <button class="btn w" onclick="importPrompt()">🔗 Havola yoki kodni qo'yish</button>
-  <div class="row"><button class="btn w" id="instbtn" onclick="installApp()">📲 Telefonga ilova qilib o'rnatish</button></div>
+  <a class="btn g w" id="apkbtn" href="uy-kamera.apk" download style="display:block;text-align:center;text-decoration:none;margin-top:10px">📥 Android ilovani yuklab olish (APK)</a>
+  <div class="row"><button class="btn w" id="instbtn" onclick="installApp()">📲 Brauzer orqali o'rnatish</button></div>
   <p class="hint" id="insthint"></p>
 </section>
 
@@ -166,7 +167,9 @@ function show(id){ ['home','cam','admin','view'].forEach(s => $(s).classList.tog
 function setSt(dot, stat, txt, cls){ $(dot).className = 'dot ' + (cls||''); $(stat).textContent = txt; }
 let toastT; function toast(t){ $('toast').textContent = t; $('toast').classList.remove('hid'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.add('hid'), 3500); }
 const baseUrl = () => location.origin + location.pathname;
+const IN_APP = !!window.UyKameraApp;
 async function shareText(title, url){
+  if (IN_APP) { try { UyKameraApp.share(title, url); return; } catch(e){} }
   if (navigator.share) { try { await navigator.share({ title, text: title, url }); return; } catch(e){ if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Havola nusxalandi'); } catch(e){ prompt('Havolani nusxalang:', url); }
 }
@@ -595,7 +598,8 @@ function fullScr(){ const v = $('remote'); (v.requestFullscreen || v.webkitReque
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 let instEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEvt = e; });
-if (window.matchMedia('(display-mode: standalone)').matches) $('instbtn').classList.add('hid');
+if (IN_APP || window.matchMedia('(display-mode: standalone)').matches) $('instbtn').classList.add('hid');
+if (IN_APP) $('apkbtn').classList.add('hid');
 function installApp(){
   if (instEvt) { instEvt.prompt(); instEvt = null; return; }
   $('insthint').textContent = 'Chrome menyusi (⋮) → "Ilovani o\'rnatish" yoki "Bosh ekranga qo\'shish" ni bosing.';

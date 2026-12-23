@@ -14,6 +14,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
   if (u.origin !== self.location.origin) return;
+  if (u.pathname.startsWith('/uy-kamera/')) return; // alohida ilova — Market keshiga tegmaydi
   if (r.mode === 'navigate') {
     const net = fetch(r).then(res => { if (res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', cp)); } return res; });
     const cached = () => caches.match('./index.html');
